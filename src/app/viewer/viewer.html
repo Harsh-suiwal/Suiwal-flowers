@@ -1,0 +1,46 @@
+<div class="fixed inset-0 z-20 bg-black">
+  <div #strip (scroll)="onScroll(strip)"
+    class="no-scrollbar flex h-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden">
+    @for (p of photos(); track p.id; let i = $index) {
+      <div class="flex h-full w-full flex-none snap-center items-center justify-center">
+        @if (i >= index() - 1 && i <= index() + 1) {
+          <img [src]="store.url(p, 'full')" alt="" decoding="async" class="max-h-full max-w-full object-contain" />
+        }
+      </div>
+    }
+  </div>
+
+  <div class="absolute inset-x-0 top-0 flex items-center justify-between bg-gradient-to-b from-black/60 px-2 py-2 text-white">
+    <button type="button" (click)="nav.back()" aria-label="Close" class="flex size-11 items-center justify-center rounded-full">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+        stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+    </button>
+    <span class="pr-4 text-sm">{{ index() + 1 }} / {{ photos().length }}</span>
+  </div>
+
+  @if (store.editing()) {
+    <div class="absolute inset-x-4 bottom-6 flex gap-3">
+      <button type="button" (click)="moving.set(true)"
+        class="h-12 flex-1 rounded-full bg-white text-[15px] font-semibold text-ink-900">Move</button>
+      <button type="button" (click)="remove()"
+        class="h-12 flex-1 rounded-full bg-red-700 text-[15px] font-semibold text-white">Delete</button>
+    </div>
+  }
+
+  @if (moving()) {
+    <div class="absolute inset-0 flex flex-col justify-end bg-black/50" (click)="moving.set(false)">
+      <div class="no-scrollbar max-h-[70%] overflow-y-auto rounded-t-3xl bg-white px-4 pb-8 pt-5" (click)="$event.stopPropagation()">
+        <div class="mb-2 text-[15px] font-semibold text-ink-900">Move to</div>
+        @for (c of collections; track c.id) {
+          <div class="mt-2 flex items-center gap-2 text-sm font-bold text-ink-900">
+            <span class="size-3 rounded" [style.background]="c.color.solid"></span>{{ c.name }}
+          </div>
+          @for (g of store.groupsOf(c.id); track g.id) {
+            <button type="button" (click)="moveTo(g.id)" [disabled]="g.id === groupId()"
+              class="flex h-11 w-full items-center pl-5 text-left text-[15px] text-ink-900 disabled:opacity-40">{{ g.name }}</button>
+          }
+        }
+      </div>
+    </div>
+  }
+</div>

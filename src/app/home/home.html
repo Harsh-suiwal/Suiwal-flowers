@@ -1,0 +1,35 @@
+@if (store.inbox().length) {
+  <button type="button" (click)="nav.go({ name: 'picker' })"
+    class="mx-4 mb-3 flex min-h-12 items-center justify-between rounded-2xl bg-slate-tube px-4 text-[15px] font-semibold text-white">
+    <span>{{ store.inbox().length }} to file</span>
+    <span class="flex size-8 items-center justify-center rounded-full bg-done-blue">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+    </span>
+  </button>
+}
+<div class="grid flex-1 auto-rows-fr grid-cols-2 gap-3 px-4 pb-4">
+  @for (c of collections; track c.id) {
+    @let cover = store.coverOfCollection(c.id);
+    <button type="button" (click)="nav.go({ name: 'collection', id: c.id })"
+      class="relative flex min-h-36 flex-col justify-end overflow-hidden rounded-[20px] text-left"
+      [style.background]="c.color.tints[0]">
+      @if (cover) {
+        <img [src]="store.url(cover, 'thumb')" alt="" class="absolute inset-0 size-full object-cover" />
+      }
+      <div class="relative bg-ink-900/70 px-3.5 py-3 text-white">
+        <div class="text-lg font-bold">{{ c.name }}</div>
+        <div class="text-xs opacity-90">
+          {{ store.groupsOf(c.id).length }} groups · {{ store.countOfCollection(c.id) }} photos
+        </div>
+      </div>
+      <span class="absolute left-3 top-3 size-3 rounded-full border-2 border-white" [style.background]="c.color.solid"></span>
+    </button>
+  }
+</div>
+@if (devMode) {
+  <label class="mx-4 mb-4 flex min-h-12 cursor-pointer items-center justify-center rounded-2xl border-2 border-dashed border-slate-tube text-[15px] font-semibold text-slate-tube">
+    Test share (laptop only)
+    <input #fake type="file" accept="image/*" multiple class="hidden" (change)="fakeShare(fake)" />
+  </label>
+}

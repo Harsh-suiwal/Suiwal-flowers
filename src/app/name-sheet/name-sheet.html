@@ -1,0 +1,13 @@
+<div class="fixed inset-0 z-30 flex flex-col justify-end bg-black/50" (click)="closed.emit()">
+  <form class="rounded-t-3xl bg-white px-4 pb-8 pt-5" (click)="$event.stopPropagation()"
+    (submit)="$event.preventDefault(); submit(field.value)">
+    <div class="mb-3 text-[15px] font-semibold text-ink-900">{{ heading() }}</div>
+    <input #field type="text" [value]="initial()" maxlength="40" enterkeyhint="done" autocomplete="off"
+      class="h-12 w-full rounded-xl border-2 border-mist px-3 text-base outline-none focus:border-slate-tube" />
+    <div class="mt-4 flex gap-3">
+      <button type="button" (click)="closed.emit()"
+        class="h-12 flex-1 rounded-full border-2 border-mist text-[15px] font-semibold text-ink-900">Cancel</button>
+      <button type="submit" class="h-12 flex-1 rounded-full bg-slate-tube text-[15px] font-semibold text-white">Save</button>
+    </div>
+  </form>
+</div>

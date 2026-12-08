@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Brand colours: cream background, deep maroon, marigold accent. System fonts only (works offline). */
+/* Colours. System fonts only (works offline). */
 @theme {
   --color-cream-50: #fdf8ef;
   --color-cream-100: #f8eedb;
@@ -13,14 +13,172 @@
   --color-marigold-400: #f6b93b;
   --color-marigold-500: #f0a01a;
 
+  --color-ink-900: #2a1a1c;
+  --color-ink-500: #6b5558;
+  --color-mist: #e4e8ec;
+  --color-slate-tube: #3a4754;
+  --color-done-blue: #1f6feb;
+  --color-zuum: #1e4d2b;
+
   --font-serif: Georgia, "Noto Serif", "Times New Roman", serif;
 }
 
 html {
   background-color: var(--color-cream-50);
   -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
 }
 
 body {
-  color: var(--color-maroon-900);
+  margin: 0;
+  color: var(--color-ink-900);
+  font-family: system-ui, -apple-system, Roboto, sans-serif;
+}
+
+/* No scrollbars anywhere. */
+* {
+  scrollbar-width: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* ---------- Share picker: tunnel, frame, ball ---------- */
+
+.tube {
+  filter: drop-shadow(0 1px 1.5px rgba(20, 30, 40, 0.3));
+}
+.tube-body,
+.tube-shine {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tube-body {
+  stroke: #3a4754;
+  stroke-width: 6;
+}
+.tube-shine {
+  stroke: rgba(255, 255, 255, 0.22);
+  stroke-width: 1.5;
+  transform: translate(-1px, -1px);
+}
+
+/* Metallic back of the empty photo frame. */
+.metal {
+  border: 1px solid #7d8891;
+  background: linear-gradient(135deg, #c9d1d8 0%, #8e99a3 22%, #eef2f5 44%, #a3aeb7 58%, #6e7a85 78%, #d5dce1 100%);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+/* The photo as a little glossy sphere. */
+.ball {
+  background-size: cover;
+  background-position: center;
+}
+.ball::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.85) 0 10%, transparent 35%),
+    radial-gradient(circle at 50% 50%, transparent 55%, rgba(0, 0, 0, 0.35) 100%);
+}
+
+/* Flight through the tunnel. Points come from --x0..--x5 / --y0..--y5. */
+@keyframes pk-fly {
+  0%, 21% { transform: translate(var(--x0), var(--y0)) scale(0.3); opacity: 0; }
+  23% { transform: translate(var(--x0), var(--y0)) scale(0.8); opacity: 1; }
+  35% { transform: translate(var(--x1), var(--y1)) scale(1); animation-timing-function: cubic-bezier(0.5, 0, 1, 1); }
+  62% { transform: translate(var(--x2), var(--y2)); }
+  68% { transform: translate(var(--x3), var(--y3)); }
+  86% { transform: translate(var(--x4), var(--y4)); }
+  95% { transform: translate(var(--x5), var(--y5)) scale(1); opacity: 1; }
+  100% { transform: translate(var(--x5), var(--y5)) scale(1.4, 0.6); opacity: 0; }
+}
+/* Two identical copies so a change of target restarts the animation. */
+@keyframes pk-flyA {
+  0% { transform: translate(var(--x0), var(--y0)) scale(1); opacity: 1; }
+  10% { transform: translate(var(--x1), var(--y1)); }
+  45% { transform: translate(var(--x2), var(--y2)); }
+  52% { transform: translate(var(--x3), var(--y3)); }
+  80% { transform: translate(var(--x4), var(--y4)); }
+  94% { transform: translate(var(--x5), var(--y5)) scale(1); opacity: 1; }
+  100% { transform: translate(var(--x5), var(--y5)) scale(1.4, 0.6); opacity: 0; }
+}
+@keyframes pk-flyB {
+  0% { transform: translate(var(--x0), var(--y0)) scale(1); opacity: 1; }
+  10% { transform: translate(var(--x1), var(--y1)); }
+  45% { transform: translate(var(--x2), var(--y2)); }
+  52% { transform: translate(var(--x3), var(--y3)); }
+  80% { transform: translate(var(--x4), var(--y4)); }
+  94% { transform: translate(var(--x5), var(--y5)) scale(1); opacity: 1; }
+  100% { transform: translate(var(--x5), var(--y5)) scale(1.4, 0.6); opacity: 0; }
+}
+.pk-fly { animation: var(--anim) var(--dur) linear forwards; }
+.pk-g1 { animation: var(--anim) var(--dur) linear 0.04s both; }
+.pk-g2 { animation: var(--anim) var(--dur) linear 0.08s both; }
+.pk-g3 { animation: var(--anim) var(--dur) linear 0.12s both; }
+
+@keyframes pk-squeeze { 0%, 100% { transform: scale(1); } 50% { transform: scale(0.85, 1.12); } }
+.pk-tube { animation: pk-squeeze 0.18s ease-in-out infinite; }
+
+/* Photo is vacuumed out of the frame, then the next one pops in. */
+@keyframes pk-suck {
+  0% { transform: scale(1); border-radius: 12px; opacity: 1; }
+  18% { transform: scale(1.05) translateY(-4px); border-radius: 12px; box-shadow: 0 14px 24px rgba(20, 30, 40, 0.3); }
+  65% { transform: scale(0.3); border-radius: 40%; opacity: 1; }
+  100% { transform: scale(0.11); border-radius: 50%; opacity: 0; }
+}
+@keyframes pk-back { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.pk-suck { animation: pk-suck 0.44s ease-in-out forwards; }
+.pk-back { animation: pk-back 0.3s ease-out; }
+
+/* Splash and blob when the ball lands. */
+@keyframes pk-ring { from { transform: scale(0.3); opacity: 1; } to { transform: scale(1.8); opacity: 0; } }
+@keyframes pk-d1 { to { transform: translate(-22px, -26px); opacity: 0; } }
+@keyframes pk-d2 { to { transform: translate(24px, -22px); opacity: 0; } }
+@keyframes pk-d3 { to { transform: translate(-26px, 10px); opacity: 0; } }
+@keyframes pk-d4 { to { transform: translate(28px, 12px); opacity: 0; } }
+.pk-ring { animation: pk-ring 0.6s ease-out forwards; }
+.pk-r2 { animation: pk-ring 0.6s ease-out 0.12s both; }
+.pk-d1 { animation: pk-d1 0.5s ease-out forwards; }
+.pk-d2 { animation: pk-d2 0.5s ease-out forwards; }
+.pk-d3 { animation: pk-d3 0.55s ease-out forwards; }
+.pk-d4 { animation: pk-d4 0.55s ease-out forwards; }
+@keyframes pk-blob {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.08); background: #fff1bf; }
+  65% { transform: scale(0.96); }
+  100% { transform: scale(1); }
+}
+.pk-blob { animation: pk-blob 0.5s ease-out; }
+
+/* Green "Zuuum!" strip. */
+@keyframes pk-in { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes pk-zoom {
+  0% { transform: translateX(-60px) skewX(-25deg); opacity: 0; }
+  60% { transform: translateX(6px) skewX(-12deg); opacity: 1; }
+  100% { transform: skewX(-8deg); }
+}
+.pk-toast { animation: pk-in 0.25s ease-out; }
+.pk-zoom { animation: pk-zoom 0.35s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+
+/* Landscape peek and hold arrows. */
+@keyframes pk-peek { from { transform: translate(-20%, 8%) scale(0.42); opacity: 0.6; } to { transform: none; opacity: 1; } }
+@keyframes pk-bobu { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes pk-bobd { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(5px); } }
+.pk-peek { animation: pk-peek 0.28s cubic-bezier(0.2, 0.8, 0.3, 1); }
+.pk-up { animation: pk-bobu 0.7s ease-in-out infinite; }
+.pk-down { animation: pk-bobd 0.7s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pk-tube, .pk-up, .pk-down { animation: none; }
 }
