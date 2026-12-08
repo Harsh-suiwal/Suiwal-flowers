@@ -49,7 +49,8 @@
   </div>
 
   <!-- Top: progress, back arrow, name, counter. -->
-  <div class="pointer-events-none absolute inset-x-0 top-0 flex flex-col gap-2.5 bg-gradient-to-b from-black/50 to-transparent px-4 pb-6 pt-3.5">
+  <div class="pointer-events-none absolute inset-x-0 top-0 flex flex-col gap-2.5 bg-gradient-to-b from-black/50 to-transparent px-4 pb-6 pt-[calc(0.875rem+var(--safe-top))] transition-opacity duration-200"
+    [style.opacity]="holding() ? 0 : 1">
     @if (segments().length) {
       <div class="flex gap-[3px]">
         @for (on of segments(); track $index) {
@@ -95,7 +96,7 @@
     <div class="absolute inset-0">
       <button type="button" (click)="closePanel()" aria-label="Close panel" class="absolute inset-0 bg-black/35"
         [style.opacity]="1 - sheetY() / 400" [style.transition]="sheetAnim() ? 'opacity 0.22s ease-out' : 'none'"></button>
-      <div class="g-sheet absolute inset-x-0 bottom-0 flex touch-none flex-col gap-3.5 rounded-t-3xl bg-cream-50 px-4 pb-7 text-ink-900"
+      <div class="g-sheet absolute inset-x-0 bottom-0 flex touch-none flex-col gap-3.5 rounded-t-3xl bg-cream-50 px-4 pb-[calc(1.75rem+var(--safe-bottom))] text-ink-900"
         [style.transform]="'translateY(' + sheetY() + 'px)'"
         [style.transition]="sheetAnim() ? 'transform 0.22s ease-out' : 'none'"
         (pointerdown)="sheetDown($event)" (pointermove)="sheetMove($event)" (pointerup)="sheetUp()" (pointercancel)="sheetUp()">

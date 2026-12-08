@@ -23,6 +23,16 @@
   --font-serif: Georgia, "Noto Serif", "Times New Roman", serif;
 }
 
+/*
+ * Space taken by the phone's status bar (top) and navigation bar (bottom).
+ * The Android app fills --safe-area-inset-* (SystemBars "css" mode in capacitor.config.ts);
+ * browsers use env(); elsewhere it is 0.
+ */
+:root {
+  --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+}
+
 html {
   background-color: #ffffff;
   -webkit-tap-highlight-color: transparent;
@@ -199,3 +209,25 @@ button {
   .pk-tube, .pk-up, .pk-down { animation: none; }
   .g-deal, .g-fan, .g-pop, .g-sheet { animation: none; }
 }
+
+/* Share picker stack: cards behind the top one peek out; everything moves with transform only. */
+.pk-card { transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.pk-at0 { transform: none; }
+.pk-at1 { transform: translate(7px, 3px) rotate(5deg) scale(0.95); }
+.pk-at2 { transform: translate(-6px, 5px) rotate(-6deg) scale(0.9); }
+@keyframes pk-out-down {
+  to { transform: translate(-30px, 40px) scale(0.2); opacity: 0; }
+}
+@keyframes pk-out-up {
+  to { transform: translate(40px, -110px) rotate(12deg) scale(0.35); opacity: 0; }
+}
+.pk-out-down { animation: pk-out-down 0.42s cubic-bezier(0.5, 0, 0.75, 0) forwards; }
+.pk-out-up { animation: pk-out-up 0.3s cubic-bezier(0.4, 0, 0.9, 0.6) forwards; }
+@keyframes pk-fire { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.04); opacity: 0.6; } }
+.pk-fire { animation: pk-fire 0.32s ease-in-out infinite; }
+@keyframes pk-shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+.pk-shake { animation: pk-shake 0.4s ease-in-out; }
+@keyframes pk-out-skip {
+  to { transform: translate(-140px, -10px) rotate(-18deg) scale(0.8); opacity: 0; }
+}
+.pk-out-skip { animation: pk-out-skip 0.32s cubic-bezier(0.4, 0, 0.9, 0.6) forwards; }

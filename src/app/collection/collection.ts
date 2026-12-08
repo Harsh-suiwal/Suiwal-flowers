@@ -1,6 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { CatalogStore } from '../catalog.store';
-import { collectionById } from '../config';
 import { NameSheet } from '../name-sheet/name-sheet';
 import { NavStore, closeOnBack } from '../nav.store';
 
@@ -31,7 +30,7 @@ export class Collection {
   });
 
   protected readonly tiles = computed(() => {
-    const tints = collectionById(this.id())?.color.tints ?? ['#EFE0C2'];
+    const tints = this.store.collectionById(this.id())?.color.tints ?? ['#EFE0C2'];
     return this.store.groupsOf(this.id()).map((g, i) => {
       const photos = this.store.photosOf(g.id);
       return {

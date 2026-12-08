@@ -1,5 +1,5 @@
 import { Injectable, computed, signal } from '@angular/core';
-import { COLLECTIONS, Collection } from './config';
+import { COLLECTIONS, Collection, paletteAt } from './config';
 import { getAll, put, remove } from './db';
 import { imageSize, toWebp } from './image';
 
@@ -22,6 +22,8 @@ export interface Photo {
   price?: string;
   /** Owner's own note about this photo. */
   note?: string;
+  /** Fingerprint of the original photo, used to spot duplicates. */
+  src?: string;
 }
 
 /** A photo shared into the app that has not been filed into a group yet. */
@@ -29,10 +31,28 @@ export interface InboxItem {
   id: string;
   blob: Blob;
   createdAt: number;
+  /** Fingerprint of the photo, used to spot duplicates. */
+  src?: string;
+}
+
+/** Everything needed to rebuild the catalog on another phone, without the photo files. */
+export interface Snapshot {
+  version: 1;
+  collections: { id: string; name: string }[];
+  groups: Group[];
+  photos: Omit<Photo, 'full' | 'thumb'>[];
+}
+
+/** A long job's progress, shown as a full-screen "12 of 40" card. */
+export interface Progress {
+  label: string;
+  done: number;
+  total: number;
 }
 
 const LAST_KEY = 'catalog.lastGroup';
 const NAMES_KEY = 'catalog.collectionNames';
+const COLLECTIONS_KEY = 'catalog.collections';
 const COLS_KEY = 'catalog.gridCols';
 const newId = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -49,17 +69,21 @@ export class CatalogStore {
   readonly inbox = signal<InboxItem[]>([]);
   readonly ready = signal(false);
   readonly lastGroupId = signal<string | null>(storage?.getItem(LAST_KEY) ?? null);
+  /** Long job in progress (adding many photos, saving a backup). */
+  readonly progress = signal<Progress | null>(null);
+  /** Short message shown at the bottom for a few seconds. */
+  readonly notice = signal('');
+  private noticeTimer: ReturnType<typeof setTimeout> | undefined;
   /** Owner edit mode (unlocked by holding the title). */
   readonly editing = signal(false);
   /** Group screen layout: 2 photos per row or 1. Remembered on this phone. */
   readonly gridCols = signal<1 | 2>(storage?.getItem(COLS_KEY) === '1' ? 1 : 2);
-  /** Collection names the owner changed on this phone (id -> name). Defaults come from site.config.json. */
-  private readonly nameOverrides = signal<Record<string, string>>(readNames());
-  /** Collections in config order, with names as renamed on this phone. */
-  readonly namedCollections = computed<Collection[]>(() => {
-    const names = this.nameOverrides();
-    return COLLECTIONS.map((c) => (names[c.id] ? { ...c, name: names[c.id] } : c));
-  });
+  /** The collections on this phone, in order. Starts from site.config.json; the owner can change them. */
+  private readonly collectionList = signal<CollectionEntry[]>(readCollections());
+  /** Collections in order, each with its colour. */
+  readonly namedCollections = computed<Collection[]>(() =>
+    this.collectionList().map((c, i) => ({ id: c.id, name: c.name, color: paletteAt(i) })),
+  );
 
   private urls = new Map<string, string>();
 
@@ -112,6 +136,10 @@ export class CatalogStore {
     return this.photos().filter((p) => ids.has(p.groupId)).length;
   }
 
+  collectionById(id: string): Collection | undefined {
+    return this.namedCollections().find((c) => c.id === id);
+  }
+
   collectionName(id: string): string {
     return this.namedCollections().find((c) => c.id === id)?.name ?? '';
   }
@@ -123,14 +151,65 @@ export class CatalogStore {
     return `${this.collectionName(g.collectionId)} › ${g.name}`;
   }
 
-  /** Collection name change, kept on this phone. An empty name brings back the default. */
+  // ---- collections (kept on this phone) ----------------------------------
+
+  /** Renames a collection. An empty name keeps the old one. */
   renameCollection(id: string, name: string): void {
-    const next = { ...this.nameOverrides() };
     const clean = name.trim();
-    if (clean && clean !== COLLECTIONS.find((c) => c.id === id)?.name) next[id] = clean;
-    else delete next[id];
-    this.nameOverrides.set(next);
-    storage?.setItem(NAMES_KEY, JSON.stringify(next));
+    if (!clean) return;
+    this.saveCollections(this.collectionList().map((c) => (c.id === id ? { ...c, name: clean } : c)));
+  }
+
+  /** Adds a collection at the end. */
+  addCollection(name: string): void {
+    const clean = name.trim();
+    if (!clean) return;
+    this.saveCollections([...this.collectionList(), { id: newId(), name: clean }]);
+  }
+
+  /** Deletes a collection with all its groups and photos. */
+  async deleteCollection(id: string): Promise<void> {
+    for (const g of this.groupsOf(id)) await this.deleteGroup(g.id);
+    this.saveCollections(this.collectionList().filter((c) => c.id !== id));
+  }
+
+  // ---- moving between phones (see transfer.ts) ----------------------------
+
+  snapshot(): Snapshot {
+    return {
+      version: 1,
+      collections: this.collectionList(),
+      groups: this.groups(),
+      photos: this.photos().map(({ full: _f, thumb: _t, ...rest }) => rest),
+    };
+  }
+
+  /** Adds collections this phone does not have yet (matched by id), keeping this phone's names. */
+  mergeCollections(list: { id: string; name: string }[]): void {
+    const have = new Set(this.collectionList().map((c) => c.id));
+    const extra = list.filter((c) => c && typeof c.id === 'string' && typeof c.name === 'string' && !have.has(c.id));
+    if (extra.length) this.saveCollections([...this.collectionList(), ...extra.map((c) => ({ id: c.id, name: c.name }))]);
+  }
+
+  /** Adds a group if this phone does not have it yet. */
+  async importGroup(group: Group): Promise<void> {
+    if (!group?.id || this.groupById(group.id)) return;
+    await put('groups', group);
+    this.groups.update((list) => [...list, group]);
+  }
+
+  /** Adds a photo unless this phone already has it. Returns false when skipped. */
+  async importPhoto(photo: Photo): Promise<boolean> {
+    if (this.photos().some((p) => p.id === photo.id) || (photo.src && this.isKnown(photo.src))) return false;
+    if (!this.groupById(photo.groupId)) return false;
+    await put('photos', photo);
+    this.photos.update((list) => [...list, photo]);
+    return true;
+  }
+
+  private saveCollections(list: CollectionEntry[]): void {
+    this.collectionList.set(list);
+    storage?.setItem(COLLECTIONS_KEY, JSON.stringify(list));
   }
 
   setGridCols(cols: 1 | 2): void {
@@ -174,8 +253,40 @@ export class CatalogStore {
 
   // ---- photos --------------------------------------------------------
 
+  /** Shows a short message at the bottom of the screen. */
+  say(message: string): void {
+    clearTimeout(this.noticeTimer);
+    this.notice.set(message);
+    this.noticeTimer = setTimeout(() => this.notice.set(''), 3500);
+  }
+
+  /** True when this exact photo is already filed or waiting in the stack. */
+  isKnown(src: string): boolean {
+    return this.photos().some((p) => p.src === src) || this.inbox().some((i) => i.src === src);
+  }
+
+  /**
+   * Adds photos from the gallery straight into a group, skipping ones already in the app.
+   * Returns how many were skipped as duplicates.
+   */
+  async addPhotos(groupId: string, files: Blob[]): Promise<number> {
+    let skipped = 0;
+    this.progress.set({ label: 'Adding photos', done: 0, total: files.length });
+    try {
+      for (const [i, file] of files.entries()) {
+        const src = await fingerprint(file);
+        if (this.isKnown(src)) skipped++;
+        else await this.addPhoto(groupId, file, src);
+        this.progress.set({ label: 'Adding photos', done: i + 1, total: files.length });
+      }
+    } finally {
+      this.progress.set(null);
+    }
+    return skipped;
+  }
+
   /** Shrinks the photo to WebP and saves it into a group. */
-  async addPhoto(groupId: string, source: Blob): Promise<Photo> {
+  async addPhoto(groupId: string, source: Blob, src?: string): Promise<Photo> {
     let full: Blob, thumb: Blob, w: number, h: number;
     try {
       const big = await toWebp(source, 1600);
@@ -186,7 +297,7 @@ export class CatalogStore {
       full = thumb = source;
       ({ w, h } = await imageSize(source));
     }
-    const photo: Photo = { id: newId(), groupId, full, thumb, w, h, createdAt: Date.now() };
+    const photo: Photo = { id: newId(), groupId, full, thumb, w, h, createdAt: Date.now(), src: src ?? (await fingerprint(source)) };
     await put('photos', photo);
     this.photos.update((list) => [...list, photo]);
     this.setLast(groupId);
@@ -212,6 +323,16 @@ export class CatalogStore {
     this.photos.update((list) => list.map((p) => (p.id === id ? next : p)));
   }
 
+  /** Moves several photos into one group. */
+  async movePhotos(ids: readonly string[], groupId: string): Promise<void> {
+    for (const id of ids) await this.movePhoto(id, groupId);
+  }
+
+  /** Deletes several photos. */
+  async removePhotos(ids: readonly string[]): Promise<void> {
+    for (const id of ids) await this.removePhoto(id);
+  }
+
   async movePhoto(id: string, groupId: string): Promise<void> {
     const photo = this.photos().find((p) => p.id === id);
     if (!photo) return;
@@ -226,17 +347,50 @@ export class CatalogStore {
   async file(item: InboxItem, groupId: string): Promise<Photo> {
     this.inbox.update((list) => list.filter((i) => i.id !== item.id));
     this.setLast(groupId);
-    const photo = await this.addPhoto(groupId, item.blob);
+    const photo = await this.addPhoto(groupId, item.blob, item.src);
     await remove('inbox', item.id);
     return photo;
   }
 
-  /** Puts photos into the inbox, the same way the phone's Share button does (used for testing on a laptop). */
-  async addToInbox(files: Blob[]): Promise<void> {
+  /** Skip: the photo leaves the stack without being saved (the original stays in the phone's gallery). */
+  async discard(item: InboxItem): Promise<void> {
+    this.inbox.update((list) => list.filter((i) => i.id !== item.id));
+    await remove('inbox', item.id);
+  }
+
+  /** Undo of discard(). */
+  async undiscard(item: InboxItem): Promise<void> {
+    await put('inbox', item);
+    this.inbox.update((list) => [...list, item].sort(byDate));
+  }
+
+  /**
+   * Puts photos on the stack (plus button, phone's Share button), skipping ones already in the app.
+   * Returns how many were added and how many were skipped as duplicates.
+   */
+  async addToInbox(files: Blob[]): Promise<{ added: number; skipped: number }> {
     const now = Date.now();
-    const items = files.map((blob, i) => ({ id: newId(), blob, createdAt: now + i }));
-    for (const item of items) await put('inbox', item);
-    this.inbox.update((list) => [...list, ...items].sort(byDate));
+    let added = 0;
+    let skipped = 0;
+    const many = files.length > 3;
+    if (many) this.progress.set({ label: 'Adding photos', done: 0, total: files.length });
+    try {
+      for (const [i, blob] of files.entries()) {
+        const src = await fingerprint(blob);
+        if (this.isKnown(src)) {
+          skipped++;
+        } else {
+          const item: InboxItem = { id: newId(), blob, createdAt: now + i, src };
+          await put('inbox', item);
+          this.inbox.update((list) => [...list, item].sort(byDate));
+          added++;
+        }
+        if (many) this.progress.set({ label: 'Adding photos', done: i + 1, total: files.length });
+      }
+    } finally {
+      if (many) this.progress.set(null);
+    }
+    return { added, skipped };
   }
 
   /** Undo of file(): the photo goes back to the front of the inbox. */
@@ -252,6 +406,44 @@ export class CatalogStore {
     else storage?.removeItem(LAST_KEY);
   }
 
+}
+
+/** "3 photos were already in the app" */
+export function skippedText(n: number): string {
+  return n === 1 ? '1 photo was already in the app' : `${n} photos were already in the app`;
+}
+
+/** A short fingerprint of a photo's bytes (SHA-256), so the same photo is not added twice. */
+async function fingerprint(blob: Blob): Promise<string> {
+  try {
+    const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+    return Array.from(new Uint8Array(hash).slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    // No secure crypto (very old phone): no duplicate check rather than a wrong one.
+    return newId();
+  }
+}
+
+interface CollectionEntry {
+  id: string;
+  name: string;
+}
+
+/**
+ * The phone's own collection list. The first time, it starts from site.config.json
+ * (keeping any names renamed with the older version of the app).
+ */
+function readCollections(): CollectionEntry[] {
+  try {
+    const raw = JSON.parse(storage?.getItem(COLLECTIONS_KEY) ?? 'null');
+    if (Array.isArray(raw)) {
+      return raw.filter((c) => c && typeof c.id === 'string' && typeof c.name === 'string');
+    }
+  } catch {
+    // Unreadable: start again from the config.
+  }
+  const names = readNames();
+  return COLLECTIONS.map((c) => ({ id: c.id, name: names[c.id] || c.name }));
 }
 
 function readNames(): Record<string, string> {

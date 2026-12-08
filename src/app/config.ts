@@ -27,9 +27,12 @@ export interface Collection {
   color: Palette;
 }
 
+/** Colour for the collection at this position (repeats after 4). */
+export const paletteAt = (i: number): Palette => PALETTE[i % PALETTE.length];
+
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 
-/** The top level of the tree. Groups inside them are made on the phone. */
+/** Starting collections from site.config.json. The owner can rename, add and delete them on the phone. */
 export const COLLECTIONS: readonly Collection[] = site.categories.map((name, i) => ({
   id: slug(name),
   name,

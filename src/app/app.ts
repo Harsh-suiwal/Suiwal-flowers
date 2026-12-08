@@ -1,10 +1,11 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
-import { CatalogStore } from './catalog.store';
+import { CatalogStore, skippedText } from './catalog.store';
 import { Collection } from './collection/collection';
 import { BRAND, TAGLINE } from './config';
 import { Group } from './group/group';
 import { Home } from './home/home';
 import { listenForBackButton } from './native-back';
+import { setImmersive } from './native-bars';
 import { ExitDialog } from './exit-dialog/exit-dialog';
 import { listenForShares } from './native-share';
 import { NavStore, closeOnBack } from './nav.store';
@@ -60,12 +61,15 @@ export class App {
   constructor() {
     this.loaded = this.start();
     // Android app: listen right away so a share that opened the app is not missed.
+    // Android app: dark status bar icons on the light app background.
+    setImmersive(false);
     // Android app: the phone's Back button moves through the app's own screens.
     void listenForBackButton(() => this.nav.handleBack());
     void listenForShares(async (photos) => {
       await this.loaded;
-      await this.store.addToInbox(photos);
-      if (this.nav.screen().name !== 'picker') this.nav.go({ name: 'picker' });
+      const { added, skipped } = await this.store.addToInbox(photos);
+      if (skipped) this.store.say(skippedText(skipped));
+      if (added && this.nav.screen().name !== 'picker') this.nav.go({ name: 'picker' });
     });
     effect(() => {
       const el = this.renameField()?.nativeElement;
@@ -138,6 +142,16 @@ export class App {
     const s = this.nav.screen();
     if (s.name === 'collection') this.store.renameCollection(s.id, name);
     else if (s.name === 'group') await this.store.renameGroup(s.id, name);
+  }
+
+  /** Plus button: photos picked from the phone's gallery go to the share picker, like shared photos do. */
+  protected async addFromGallery(input: HTMLInputElement): Promise<void> {
+    const files = Array.from(input.files ?? []).filter((f) => f.type.startsWith('image/'));
+    input.value = '';
+    if (!files.length) return;
+    const { added, skipped } = await this.store.addToInbox(files);
+    if (skipped) this.store.say(skippedText(skipped));
+    if (added && this.nav.screen().name !== 'picker') this.nav.go({ name: 'picker' });
   }
 
   protected toggleCols(): void {

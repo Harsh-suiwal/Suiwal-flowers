@@ -25,6 +25,10 @@ const config: CapacitorConfig = {
   appId: 'com.brandname.catalog',
   appName: site.brand,
   webDir: 'dist/flower-gallery/browser',
+  plugins: {
+    // Gives the web page the real status bar / navigation bar sizes (see --safe-top in styles.css).
+    SystemBars: { insetsHandling: 'css' },
+  },
 };
 
 export default config;

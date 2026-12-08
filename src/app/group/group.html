@@ -4,30 +4,54 @@
   {{ pill().seen }} / {{ photos().length }}
 </span>
 
+@if (selected(); as sel) {
+  <div class="flex flex-none items-center justify-between px-4 pb-2">
+    <span class="text-base font-bold text-ink-900">{{ sel.size }} selected</span>
+    <button type="button" (click)="endSelect()" class="h-11 rounded-full bg-cream-100 px-5 text-[15px] font-semibold text-ink-900">Cancel</button>
+  </div>
+}
+
 <div #grid (scroll)="onScroll(grid)" class="no-scrollbar min-h-0 flex-1 overflow-y-auto px-2 pb-[104px] pt-1">
   <div class="gap-2" [style.column-count]="store.gridCols()">
     @for (p of photos(); track p.id; let i = $index) {
       <div class="g-deal mb-2 break-inside-avoid" [style.animation-delay.ms]="i < 9 ? i * 35 : 0">
-        <button type="button" data-photo (click)="nav.go({ name: 'viewer', groupId: id(), index: i })"
-          class="g-press block w-full overflow-hidden rounded-[14px] bg-cream-200" [style.aspect-ratio]="p.w + ' / ' + p.h"
-          [attr.aria-label]="'Photo ' + (i + 1)">
-          <img [src]="store.url(p, store.gridCols() === 1 ? 'full' : 'thumb')" alt="" loading="lazy" decoding="async"
-            class="size-full object-cover" />
+        @let picked = selected()?.has(p.id) ?? false;
+        <button type="button" data-photo (click)="photoTap(p.id, i)"
+          (pointerdown)="photoDown($event, p.id)" (pointermove)="photoMove($event)" (pointerup)="photoUp()"
+          (pointerleave)="photoUp()" (pointercancel)="photoUp()" (contextmenu)="$event.preventDefault()"
+          class="g-press relative block w-full select-none overflow-hidden rounded-[14px] bg-cream-200" [style.aspect-ratio]="p.w + ' / ' + p.h"
+          [attr.aria-label]="'Photo ' + (i + 1)" [attr.aria-pressed]="selected() ? picked : null">
+          <img [src]="store.url(p, store.gridCols() === 1 ? 'full' : 'thumb')" alt="" loading="lazy" decoding="async" draggable="false"
+            class="size-full object-cover transition-transform duration-150" [class.scale-90]="picked" />
+          @if (selected()) {
+            <span aria-hidden="true" class="absolute right-2 top-2 flex size-8 items-center justify-center rounded-full border-[3px] border-white"
+              [class]="picked ? 'bg-done-blue' : 'bg-black/25'">
+              @if (picked) {
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2"
+                  stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10" /></svg>
+              }
+            </span>
+          }
         </button>
       </div>
     } @empty {
-      @if (!busy()) {
-        <p class="py-10 text-center text-sm text-ink-500">No photos yet</p>
-      }
-    }
-    @for (n of placeholders(); track $index) {
-      <div class="mb-2 aspect-[3/4] break-inside-avoid animate-pulse rounded-[14px] bg-cream-200"></div>
+      <p class="py-10 text-center text-sm text-ink-500">No photos yet</p>
     }
   </div>
 </div>
 
-@if (store.editing()) {
-  <div class="absolute bottom-6 left-[92px] right-4 flex gap-2.5">
+@if (selected(); as sel) {
+  <div class="absolute bottom-[calc(1.5rem+var(--safe-bottom))] left-[92px] right-4 flex gap-2.5">
+    <button type="button" (click)="moving.set(true)"
+      class="g-press h-[60px] flex-1 rounded-full bg-slate-tube text-base font-semibold text-white">Move {{ sel.size }}</button>
+    <button type="button" (click)="deleteTap()"
+      class="g-press h-[60px] flex-1 rounded-full text-base font-semibold transition-colors"
+      [class]="deleteArmed() ? 'bg-red-600 text-white' : 'border-2 border-red-600 bg-white text-red-700'">
+      {{ deleteArmed() ? 'Sure?' : 'Delete ' + sel.size }}
+    </button>
+  </div>
+} @else if (store.editing()) {
+  <div class="absolute bottom-[calc(1.5rem+var(--safe-bottom))] left-[92px] right-4 flex gap-2.5">
     <label class="flex h-[60px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-maroon-700 text-base font-semibold text-white">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -40,5 +64,23 @@
       Gallery
       <input #pick type="file" accept="image/*" multiple class="hidden" (change)="add(pick)" />
     </label>
+  </div>
+}
+
+@if (moving()) {
+  <div class="fixed inset-0 z-30 flex flex-col justify-end bg-black/50" (click)="moving.set(false)">
+    <div class="no-scrollbar max-h-[70%] overflow-y-auto rounded-t-3xl bg-white px-4 pb-[calc(2rem+var(--safe-bottom))] pt-5"
+      (click)="$event.stopPropagation()">
+      <div class="mb-2 text-lg font-bold text-ink-900">Move {{ selected()?.size }} to</div>
+      @for (c of store.namedCollections(); track c.id) {
+        <div class="mt-3 flex items-center gap-2 text-[15px] font-bold text-ink-900">
+          <span class="size-3.5 rounded" [style.background]="c.color.solid"></span>{{ c.name }}
+        </div>
+        @for (g of store.groupsOf(c.id); track g.id) {
+          <button type="button" (click)="moveTo(g.id)" [disabled]="g.id === id()"
+            class="flex h-12 w-full items-center pl-6 text-left text-base text-ink-900 disabled:opacity-40">{{ g.name }}</button>
+        }
+      }
+    </div>
   </div>
 }

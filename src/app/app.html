@@ -1,7 +1,7 @@
 @if (nav.screen().name === 'picker') {
   <app-picker />
 } @else {
-  <div class="relative mx-auto flex h-dvh max-w-[480px] flex-col overflow-hidden bg-white">
+  <div class="relative mx-auto flex h-dvh max-w-[480px] flex-col overflow-hidden bg-white pb-[var(--safe-bottom)] pt-[var(--safe-top)]">
     <header class="flex min-h-[64px] flex-none items-center gap-3 px-4 pb-3 pt-[18px]">
       <div class="min-w-0 flex-1 select-none"
         (pointerdown)="holdStart($event)" (pointermove)="holdMove($event)" (pointerup)="holdEnd()"
@@ -17,6 +17,14 @@
           <div class="text-[13px] leading-[18px] text-ink-500">{{ head().sub }}</div>
         }
       </div>
+      @if (!renaming() && !store.editing()) {
+        <input #gallery type="file" accept="image/*" multiple hidden (change)="addFromGallery(gallery)" />
+        <button type="button" (click)="gallery.click()" aria-label="Add photos from the gallery"
+          class="g-press flex size-12 flex-none items-center justify-center rounded-full bg-maroon-700 text-white">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"
+            stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        </button>
+      }
       @if (nav.screen().name === 'group') {
         <button type="button" (click)="toggleCols()" class="g-press flex size-12 flex-none items-center justify-center rounded-[14px] bg-cream-100 text-maroon-700"
           [attr.aria-label]="store.gridCols() === 2 ? 'Show one photo per row' : 'Show two photos per row'">
@@ -46,7 +54,7 @@
 
     @if (showBack()) {
       <button type="button" (click)="nav.back()" aria-label="Back"
-        class="g-press absolute bottom-6 left-4 z-10 flex size-[60px] items-center justify-center rounded-full bg-maroon-700 text-white shadow-[0_8px_18px_rgba(122,31,43,0.35)]">
+        class="g-press absolute bottom-[calc(1.5rem+var(--safe-bottom))] left-4 z-10 flex size-[60px] items-center justify-center rounded-full bg-maroon-700 text-white shadow-[0_8px_18px_rgba(122,31,43,0.35)]">
         <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"
           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
       </button>
@@ -55,6 +63,24 @@
   @if (nav.screen().name === 'viewer') {
     <app-viewer />
   }
+}
+@if (store.progress(); as p) {
+  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-8" role="status" aria-live="polite">
+    <div class="w-full max-w-[320px] rounded-3xl bg-white px-6 py-7 text-center">
+      <div class="text-lg font-bold text-ink-900">{{ p.label }}</div>
+      <div class="mt-1 text-[28px] font-extrabold tabular-nums text-maroon-700">{{ p.done }} of {{ p.total }}</div>
+      <div class="mt-4 h-2.5 overflow-hidden rounded-full bg-cream-100">
+        <div class="h-full w-full origin-left rounded-full bg-maroon-700 transition-transform duration-200"
+          [style.transform]="'scaleX(' + (p.total ? p.done / p.total : 0) + ')'"></div>
+      </div>
+      <div class="mt-3 text-sm text-ink-500">Please keep the app open</div>
+    </div>
+  </div>
+}
+@if (store.notice()) {
+  <div class="pointer-events-none fixed inset-x-4 bottom-[calc(6rem+var(--safe-bottom))] z-50 flex justify-center" role="status" aria-live="polite">
+    <div class="g-pop rounded-2xl bg-ink-900 px-5 py-3.5 text-center text-base font-semibold text-white">{{ store.notice() }}</div>
+  </div>
 }
 @if (nav.exitAsk()) {
   <app-exit-dialog />

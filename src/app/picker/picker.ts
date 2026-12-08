@@ -1,7 +1,5 @@
-import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, inject, signal, viewChild } from '@angular/core';
 import { CatalogStore, InboxItem, Photo } from '../catalog.store';
-import { collectionById } from '../config';
-import { imageSize } from '../image';
 import { NameSheet } from '../name-sheet/name-sheet';
 import { NavStore, closeOnBack } from '../nav.store';
 
@@ -13,27 +11,38 @@ const TRUNK_X = 26; // main tunnel
 const GTRUNK_X = 50; // tunnel inside a collection
 const ROW_X = 85; // where the ball splashes into a group row
 const FRAME_LEFT = 60;
-const FRAME_H = 112;
-const PHOTO_CY = 140; // vertical centre of the photo frame
+const CARD_W = 84; // stack card: 84 x 112 (3:4)
+const PHOTO_CY = 140; // vertical centre of the stack
 const BALL = 20;
 const FIRST_TIMES = [0.23, 0.35, 0.62, 0.68, 0.86, 0.95];
-const REDIRECT_TIMES = [0, 0.1, 0.45, 0.52, 0.8, 0.94];
+/** Hold the stack this long to start rapid fire. */
+const HOLD_MS = 450;
+/** Time between photos while rapid fire keeps going. */
+const RAPID_MS = 320;
 
 type Pt = [number, number];
 interface Flight {
   groupId: string;
+  url: string;
   pts: Pt[];
   times: number[];
-  anim: string;
   dur: number;
-  start: number;
+  key: number;
+}
+/** The card that just left the stack, animating away. */
+interface Ghost {
+  url: string;
+  dir: 'down' | 'up' | 'skip';
+  key: number;
 }
 
 /**
- * The share picker: a photo sits in a frame above a tunnel tree.
- * Tap a group (or the "Last used" bar) and the photo is sucked into a ball that
- * slides down the tunnel and splashes into the group. Hold the photo to drag:
- * up = last used, down = carry the ball onto any group row.
+ * The share picker: the photos waiting to be filed sit in a stack above a tunnel tree.
+ * - Tap a group: the top photo slides away, rides the tunnel as a ball and splashes into
+ *   that group, while the next photo rises to the top of the stack.
+ * - Skip: the photo is thrown aside without saving (it stays in the phone's gallery).
+ * - Hold the stack: rapid fire. Photos fly one after another into the last used group
+ *   until you let go.
  * It never leaves on its own; the owner leaves with Done.
  */
 @Component({
@@ -48,25 +57,23 @@ export class Picker implements OnDestroy {
   private readonly card = viewChild.required<ElementRef<HTMLElement>>('card');
 
   protected readonly current = computed<InboxItem | undefined>(() => this.store.inbox()[0]);
-  protected readonly photoUrl = signal('');
-  protected readonly ratio = signal(3 / 4);
 
-  // gesture state
-  protected readonly press = signal(false);
-  protected readonly dir = signal<'' | 'up' | 'down'>('');
-  protected readonly dx = signal(0);
-  protected readonly dy = signal(0);
-  protected readonly fx = signal(0);
-  protected readonly fy = signal(0);
-  protected readonly hover = signal('');
-  protected readonly peek = signal(false);
+  /** Top 3 photos of the stack, top first. */
+  protected readonly stack = computed(() =>
+    this.store.inbox().slice(0, 3).map((item) => ({ id: item.id, url: this.urlOf(item) })),
+  );
 
   // filing state
   protected readonly flight = signal<Flight | null>(null);
+  protected readonly ghost = signal<Ghost | null>(null);
+  protected readonly firing = signal(false);
+  protected readonly noLast = signal(false);
   protected readonly landed = signal('');
   protected readonly splash = signal<Pt | null>(null);
   protected readonly toast = signal(false);
   protected readonly saved = signal(false);
+  /** True while the top bar offers Undo for the last file or skip. */
+  protected readonly undoable = signal(false);
   /** Collection id while the "new group" sheet is open. */
   protected readonly sheet = signal<string | null>(null);
   /** Phone Back closes the "New group" sheet first. */
@@ -78,28 +85,48 @@ export class Picker implements OnDestroy {
 
   private timers: ReturnType<typeof setTimeout>[] = [];
   private holdTimer: ReturnType<typeof setTimeout> | undefined;
-  private peekTimer: ReturnType<typeof setTimeout> | undefined;
-  private startPt: Pt | null = null;
-  private lastFiled: { item: InboxItem; photo: Promise<Photo> } | null = null;
-
-  constructor() {
-    effect((onCleanup) => {
-      const item = this.current();
-      if (!item) {
-        this.photoUrl.set('');
-        return;
-      }
-      const url = URL.createObjectURL(item.blob);
-      this.photoUrl.set(url);
-      void imageSize(item.blob).then(({ w, h }) => this.ratio.set(Math.min(4 / 3, Math.max(3 / 4, w / h))));
-      onCleanup(() => setTimeout(() => URL.revokeObjectURL(url), 1500));
-    });
-  }
+  private rapidTimer: ReturnType<typeof setTimeout> | undefined;
+  private holdFrom: Pt | null = null;
+  private key = 0;
+  private lastAction: { item: InboxItem; photo: Promise<Photo> | null } | null = null;
+  /** Photo previews (object URLs), made only for the top of the stack and freed after use. */
+  private readonly urls = new Map<string, string>();
 
   ngOnDestroy(): void {
     this.clearTimers();
-    clearTimeout(this.holdTimer);
-    clearTimeout(this.peekTimer);
+    this.stopHold();
+    this.urls.forEach((u) => URL.revokeObjectURL(u));
+    this.urls.clear();
+  }
+
+  private urlOf(item: InboxItem): string {
+    let url = this.urls.get(item.id);
+    if (!url) {
+      url = URL.createObjectURL(item.blob);
+      this.urls.set(item.id, url);
+    }
+    return url;
+  }
+
+  /** Frees a preview once its animations are over (a photo brought back by Undo gets a new one). */
+  private freeLater(id: string, url: string): void {
+    setTimeout(() => {
+      if (this.urls.get(id) === url) this.urls.delete(id);
+      URL.revokeObjectURL(url);
+    }, 2500);
+  }
+
+  /** Takes the top photo off the stack and saves it into a group. */
+  private take(groupId: string, dir: Ghost['dir']): string | null {
+    const item = this.current();
+    if (!item) return null;
+    const url = this.urlOf(item);
+    this.lastAction = { item, photo: this.store.file(item, groupId) };
+    this.undoable.set(true);
+    this.ghost.set({ url, dir, key: ++this.key });
+    this.freeLater(item.id, url);
+    this.saved.set(true);
+    return url;
   }
 
   // ---- layout ---------------------------------------------------------
@@ -150,7 +177,7 @@ export class Picker implements OnDestroy {
   protected readonly flyVars = computed(() => {
     const f = this.flight();
     if (!f) return {};
-    const vars: Record<string, string> = { '--anim': f.anim, '--dur': f.dur + 'ms' };
+    const vars: Record<string, string> = { '--anim': 'pk-fly', '--dur': f.dur + 'ms' };
     f.pts.forEach(([x, y], k) => {
       vars['--x' + k] = x - BALL / 2 + 'px';
       vars['--y' + k] = y - BALL / 2 + 'px';
@@ -158,94 +185,142 @@ export class Picker implements OnDestroy {
     return vars;
   });
 
-  protected readonly photoCls = computed(() =>
-    this.flight() || (this.press() && this.dir() === 'down') ? 'pk-suck' : this.landed() ? 'pk-back' : '',
-  );
-  protected readonly dist = computed(() => Math.hypot(this.dx(), this.dy()));
-  protected readonly aimDeg = computed(() => Math.round((Math.atan2(this.dx(), -this.dy()) * 180) / Math.PI));
-  protected readonly aimScale = computed(() => Math.min(1.4, 0.8 + this.dist() / 150));
-
-  // ---- filing with the tunnel flight -----------------------------------
+  // ---- tap a group: slide away, ride the tunnel, splash -------------------
 
   protected fileTo(groupId: string | null): void {
-    const item = this.current();
     const where = groupId ? this.rowOf(groupId) : null;
-    if (!item || !groupId || !where) return;
+    if (!groupId || !where || !this.current() || this.firing()) return;
+
+    // Bring the target row into view first; scrolling is locked during the flight.
     const card = this.card().nativeElement;
-    let pts: Pt[];
-    let times: number[];
-    let anim: string;
-    let dur: number;
-    const now = Date.now();
-    const f = this.flight();
+    const seen = where.rowY - card.scrollTop;
+    if (seen < 40 || seen > card.clientHeight - 40) card.scrollTop = where.rowY - card.clientHeight / 2;
+    const toRoot = (y: number) => card.offsetTop + y - card.scrollTop;
+    const colY = toRoot(where.colY);
+    const rowY = toRoot(where.rowY);
 
-    if (f) {
-      // Change of mind mid-flight: only allowed while the ball is still in the main tunnel.
-      const el = (now - f.start) / f.dur;
-      if (el >= f.times[2] || groupId === f.groupId) return;
-      const toRoot = (y: number) => card.offsetTop + y - card.scrollTop;
-      const colY = toRoot(where.colY);
-      const rowY = toRoot(where.rowY);
-      const cur = posAt(f, el);
-      if (colY < cur[1] - 1) return; // that branch is already behind the ball
-      const pa: Pt = cur[0] > TRUNK_X + 0.5 ? [TRUNK_X, cur[1]] : cur;
-      const d = Math.abs(cur[0] - TRUNK_X) + (colY - cur[1]) + 24 + (rowY - colY) + 35;
-      pts = [cur, pa, [TRUNK_X, colY], [GTRUNK_X, colY], [GTRUNK_X, rowY], [ROW_X, rowY]];
-      times = REDIRECT_TIMES;
-      anim = f.anim === 'pk-flyA' ? 'pk-flyB' : 'pk-flyA';
-      dur = Math.max(700, Math.round(d * 2.6));
-    } else {
-      // Bring the target row into view first; scrolling is locked during the flight.
-      const seen = where.rowY - card.scrollTop;
-      if (seen < 40 || seen > card.clientHeight - 40) card.scrollTop = where.rowY - card.clientHeight / 2;
-      const toRoot = (y: number) => card.offsetTop + y - card.scrollTop;
-      const colY = toRoot(where.colY);
-      const rowY = toRoot(where.rowY);
-      const x0 = FRAME_LEFT + (FRAME_H * this.ratio()) / 2;
-      pts = [[x0, PHOTO_CY], [TRUNK_X, PHOTO_CY], [TRUNK_X, colY], [GTRUNK_X, colY], [GTRUNK_X, rowY], [ROW_X, rowY]];
-      times = FIRST_TIMES;
-      anim = 'pk-fly';
-      dur = 1800;
-    }
+    const url = this.take(groupId, 'down');
+    if (!url) return;
 
+    const x0 = FRAME_LEFT + CARD_W / 2;
+    const pts: Pt[] = [[x0, PHOTO_CY], [TRUNK_X, PHOTO_CY], [TRUNK_X, colY], [GTRUNK_X, colY], [GTRUNK_X, rowY], [ROW_X, rowY]];
+    const dur = 1500;
     this.clearTimers();
-    this.flight.set({ groupId, pts, times, anim, dur, start: now });
-    this.landed.set('');
     this.toast.set(false);
-    const land = Math.round(dur * 0.955);
+    this.landed.set('');
+    this.flight.set({ groupId, url, pts, times: FIRST_TIMES, dur, key: this.key });
     const [x, y] = pts[pts.length - 1];
     this.timers = [
       setTimeout(() => {
         this.flight.set(null);
-        this.landIn(item, groupId, [x, y]);
-      }, land),
+        this.splashAt(groupId, [x, y]);
+      }, Math.round(dur * 0.955)),
     ];
   }
 
-  /** Photo arrives: save it, splash, blob, then the green strip. */
-  private landIn(item: InboxItem, groupId: string, at: Pt): void {
-    this.lastFiled = { item, photo: this.store.file(item, groupId) };
+  /** Splash, blob, then the green strip. */
+  private splashAt(groupId: string, at: Pt): void {
     this.landed.set(groupId);
     this.splash.set(at);
-    this.saved.set(true);
     this.timers.push(
       setTimeout(() => this.toast.set(true), 480),
       setTimeout(() => this.splash.set(null), 680),
     );
   }
 
-  protected async undo(): Promise<void> {
-    const last = this.lastFiled;
-    this.clearTimers();
+  // ---- hold the stack: rapid fire into the last used group -------------------
+
+  protected stackDown(e: PointerEvent): void {
+    if (!this.current()) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    this.holdFrom = [e.clientX, e.clientY];
+    clearTimeout(this.holdTimer);
+    this.holdTimer = setTimeout(() => this.fire(true), HOLD_MS);
+  }
+
+  protected stackMove(e: PointerEvent): void {
+    // A finger that wanders off before the hold starts is not a hold.
+    if (this.holdFrom && !this.firing() && Math.hypot(e.clientX - this.holdFrom[0], e.clientY - this.holdFrom[1]) > 12) {
+      this.stopHold();
+    }
+  }
+
+  protected stackUp(): void {
+    this.stopHold();
+  }
+
+  private fire(first: boolean): void {
+    const groupId = this.store.lastGroupId();
+    if (!groupId || !this.store.groupById(groupId)) {
+      // Nothing used yet: flash the "Last used" bar.
+      this.stopHold();
+      this.noLast.set(true);
+      navigator.vibrate?.([20, 60, 20]);
+      setTimeout(() => this.noLast.set(false), 600);
+      return;
+    }
+    if (!this.current()) {
+      this.stopHold();
+      return;
+    }
+    if (first) {
+      this.clearTimers();
+      this.flight.set(null);
+      this.splash.set(null);
+      this.firing.set(true);
+    }
+    this.take(groupId, 'up');
+    navigator.vibrate?.(12);
+    this.landed.set('');
+    queueMicrotask(() => this.landed.set(groupId));
+    this.toast.set(true);
+    this.rapidTimer = setTimeout(() => this.fire(false), RAPID_MS);
+  }
+
+  private stopHold(): void {
+    clearTimeout(this.holdTimer);
+    clearTimeout(this.rapidTimer);
+    this.holdFrom = null;
+    this.firing.set(false);
+  }
+
+  // ---- bar, undo, groups, done ---------------------------------------------
+
+  /** Skip button: the top photo is thrown aside without saving. */
+  protected skip(): void {
+    const item = this.current();
+    if (!item || this.firing()) return;
+    const url = this.urlOf(item);
+    this.ghost.set({ url, dir: 'skip', key: ++this.key });
+    this.freeLater(item.id, url);
     this.toast.set(false);
+    this.lastAction = { item, photo: null };
+    this.undoable.set(true);
+    this.saved.set(true);
+    void this.store.discard(item);
+  }
+
+  protected async undo(): Promise<void> {
+    const last = this.lastAction;
+    this.clearTimers();
+    this.flight.set(null);
+    this.toast.set(false);
+    this.undoable.set(false);
     this.landed.set('');
     this.splash.set(null);
-    this.lastFiled = null;
-    if (last) await this.store.unfile(last.item, last.photo);
+    this.lastAction = null;
+    if (!last) return;
+    if (last.photo) await this.store.unfile(last.item, last.photo);
+    else await this.store.undiscard(last.item);
+  }
+
+  protected closeToast(): void {
+    this.toast.set(false);
+    this.undoable.set(false);
   }
 
   protected topAction(): void {
-    if (this.toast()) void this.undo();
+    if (this.undoable()) void this.undo();
     else this.fileTo(this.store.lastGroupId());
   }
 
@@ -256,128 +331,17 @@ export class Picker implements OnDestroy {
   }
 
   protected colorOf(groupId: string): string {
-    return collectionById(this.store.groupById(groupId)?.collectionId ?? '')?.color.solid ?? '#3A4754';
+    return this.store.collectionById(this.store.groupById(groupId)?.collectionId ?? '')?.color.solid ?? '#3A4754';
   }
 
   protected done(): void {
     this.clearTimers();
+    this.stopHold();
     this.nav.back();
-  }
-
-  // ---- hold and drag ---------------------------------------------------
-
-  protected down(e: PointerEvent): void {
-    if (!this.current() || this.flight()) return;
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    this.startPt = [e.clientX, e.clientY];
-    this.dx.set(0);
-    this.dy.set(0);
-    clearTimeout(this.holdTimer);
-    this.holdTimer = setTimeout(() => {
-      this.press.set(true);
-      this.dir.set('');
-      navigator.vibrate?.(15);
-    }, 350);
-    clearTimeout(this.peekTimer);
-    if (this.ratio() > 1) {
-      this.peekTimer = setTimeout(() => {
-        if (this.startPt && this.dist() <= 12) {
-          this.peek.set(true);
-          this.press.set(false);
-        }
-      }, 1000);
-    }
-  }
-
-  protected move(e: PointerEvent): void {
-    if (!this.startPt || this.peek()) return;
-    const dx = e.clientX - this.startPt[0];
-    const dy = e.clientY - this.startPt[1];
-    if (!this.press()) {
-      if (Math.hypot(dx, dy) > 10) {
-        clearTimeout(this.holdTimer);
-        clearTimeout(this.peekTimer);
-        this.startPt = null;
-      }
-      return;
-    }
-    if (Math.hypot(dx, dy) > 12) clearTimeout(this.peekTimer);
-    const dir = dy < -12 ? 'up' : dy > 12 ? 'down' : '';
-    this.dir.set(dir);
-    this.dx.set(dx);
-    this.dy.set(dy);
-    this.fx.set(e.clientX);
-    this.fy.set(e.clientY);
-    if (dir === 'down') {
-      const card = this.card().nativeElement;
-      if (e.clientY > window.innerHeight - 56) card.scrollTop += 10;
-      else if (e.clientY < card.offsetTop + 40) card.scrollTop -= 10;
-      const row = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-group]');
-      this.hover.set(row?.getAttribute('data-group') ?? '');
-    } else {
-      this.hover.set('');
-    }
-  }
-
-  protected up(): void {
-    clearTimeout(this.holdTimer);
-    clearTimeout(this.peekTimer);
-    this.startPt = null;
-    const press = this.press();
-    const dir = this.dir();
-    const dy = this.dy();
-    const hover = this.hover();
-    this.resetGesture();
-    if (this.peek()) {
-      this.peek.set(false);
-      return;
-    }
-    if (!press) return;
-    if (dir === 'up' && dy < -30) {
-      this.fileTo(this.store.lastGroupId());
-      return;
-    }
-    const item = this.current();
-    if (dir === 'down' && hover && item) {
-      const row = document.querySelector(`[data-group="${hover}"]`)?.getBoundingClientRect();
-      this.clearTimers();
-      this.toast.set(false);
-      this.landIn(item, hover, [ROW_X, row ? row.top + row.height / 2 : 0]);
-    }
-  }
-
-  protected cancel(): void {
-    clearTimeout(this.holdTimer);
-    clearTimeout(this.peekTimer);
-    this.startPt = null;
-    this.peek.set(false);
-    this.resetGesture();
-  }
-
-  private resetGesture(): void {
-    this.press.set(false);
-    this.dir.set('');
-    this.dx.set(0);
-    this.dy.set(0);
-    this.hover.set('');
   }
 
   private clearTimers(): void {
     this.timers.forEach(clearTimeout);
     this.timers = [];
   }
-}
-
-/** Where the ball is along its path at a fraction (0..1) of the flight. */
-function posAt(f: Flight, el: number): Pt {
-  const T = f.times;
-  const Q = f.pts;
-  if (el <= T[0]) return Q[0];
-  for (let k = 1; k < T.length; k++) {
-    if (el <= T[k]) {
-      const t = (el - T[k - 1]) / (T[k] - T[k - 1]);
-      return [Q[k - 1][0] + (Q[k][0] - Q[k - 1][0]) * t, Q[k - 1][1] + (Q[k][1] - Q[k - 1][1]) * t];
-    }
-  }
-  return Q[Q.length - 1];
 }

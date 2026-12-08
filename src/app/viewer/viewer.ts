@@ -10,6 +10,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { CatalogStore, Photo } from '../catalog.store';
+import { peekBars, setImmersive } from '../native-bars';
 import { NavStore, closeOnBack } from '../nav.store';
 
 /** How far (px) the finger must pull up before the panel opens on release. */
@@ -110,8 +111,14 @@ export class Viewer implements OnDestroy {
   private settleTimer: ReturnType<typeof setTimeout> | undefined;
   private noteTimer: ReturnType<typeof setTimeout> | undefined;
   private notePending: { id: string; text: string } | null = null;
+  private singleTapTimer: ReturnType<typeof setTimeout> | undefined;
+  /** True while a finger rests on the photo: everything but the photo fades away. */
+  protected readonly holding = signal(false);
+  private holdTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
+    // Full screen: hide the phone's status and navigation bars while viewing.
+    setImmersive(true);
     const s = this.nav.screen();
     this.index.set(s.name === 'viewer' ? s.index : 0);
     afterNextRender(() => {
@@ -121,6 +128,9 @@ export class Viewer implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    clearTimeout(this.singleTapTimer);
+    clearTimeout(this.holdTimer);
+    setImmersive(false);
     clearTimeout(this.settleTimer);
     clearTimeout(this.armTimer);
     this.flushNote();
@@ -174,6 +184,8 @@ export class Viewer implements OnDestroy {
   protected down(e: PointerEvent): void {
     if (this.panel() || (e.target as Element).closest('button')) return;
     this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY });
+    clearTimeout(this.holdTimer);
+    if (this.ptrs.size === 1) this.holdTimer = setTimeout(() => this.holding.set(true), 300);
     if (this.ptrs.size === 2) {
       const [a, b] = [...this.ptrs.values()];
       const z = this.zoom();
@@ -197,6 +209,8 @@ export class Viewer implements OnDestroy {
     if (!p) return;
     p.x = e.clientX;
     p.y = e.clientY;
+    // Moving the finger is a swipe or pan, not a hold.
+    if (!this.holding() && Math.hypot(p.x - p.sx, p.y - p.sy) > 10) clearTimeout(this.holdTimer);
 
     if (this.pinch) {
       if (this.ptrs.size < 2) return;
@@ -232,6 +246,9 @@ export class Viewer implements OnDestroy {
   protected up(e: PointerEvent): void {
     const p = this.ptrs.get(e.pointerId);
     this.ptrs.delete(e.pointerId);
+    clearTimeout(this.holdTimer);
+    const held = this.holding();
+    this.holding.set(false);
 
     if (this.pinch) {
       if (this.ptrs.size < 2) {
@@ -253,23 +270,28 @@ export class Viewer implements OnDestroy {
     }
     this.pull.set(null);
 
-    const tap = !!p && Math.hypot(p.x - p.sx, p.y - p.sy) < 12;
+    const tap = !held && !!p && Math.hypot(p.x - p.sx, p.y - p.sy) < 12;
     if (!tap || !p) {
       this.lastTap = null;
       return;
     }
     const now = Date.now();
     const last = this.lastTap;
+    clearTimeout(this.singleTapTimer);
     if (last && now - last.t < 300 && Math.hypot(last.x - p.x, last.y - p.y) < 30) {
       this.lastTap = null;
       this.toggleZoom(p.x, p.y);
     } else {
       this.lastTap = { t: now, x: p.x, y: p.y };
+      // A single tap (no second tap follows) shows the phone's bars for a moment.
+      this.singleTapTimer = setTimeout(() => peekBars(), 320);
     }
   }
 
   protected cancel(e: PointerEvent): void {
     this.ptrs.delete(e.pointerId);
+    clearTimeout(this.holdTimer);
+    this.holding.set(false);
     this.drag = null;
     this.pan = null;
     this.pinch = null;

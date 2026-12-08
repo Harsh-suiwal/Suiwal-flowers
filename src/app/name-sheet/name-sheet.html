@@ -1,5 +1,5 @@
 <div class="fixed inset-0 z-30 flex flex-col justify-end bg-black/50" (click)="closed.emit()">
-  <form class="rounded-t-3xl bg-white px-4 pb-8 pt-5" (click)="$event.stopPropagation()"
+  <form class="rounded-t-3xl bg-white px-4 pb-[calc(2rem+var(--safe-bottom))] pt-5" (click)="$event.stopPropagation()"
     (submit)="$event.preventDefault(); submit(field.value)">
     <div class="mb-3 text-[15px] font-semibold text-ink-900">{{ heading() }}</div>
     <input #field type="text" [value]="initial()" maxlength="40" enterkeyhint="done" autocomplete="off"
