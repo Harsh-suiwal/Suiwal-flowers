@@ -1,0 +1,7 @@
+{
+  "brand": "Brand Name",
+  "tagline": "Tagline here",
+  "categories": ["Varmala", "Bouquet", "Car Decor", "Party Decor"],
+  "itemsPerCategory": 6,
+  "itemTitlePattern": "<Category> <number>"
+}

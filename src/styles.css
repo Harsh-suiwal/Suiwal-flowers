@@ -1,1 +1,26 @@
 @import "tailwindcss";
+
+/* Brand colours: cream background, deep maroon, marigold accent. System fonts only (works offline). */
+@theme {
+  --color-cream-50: #fdf8ef;
+  --color-cream-100: #f8eedb;
+  --color-cream-200: #efe0c2;
+
+  --color-maroon-700: #7a1f2b;
+  --color-maroon-800: #5f1721;
+  --color-maroon-900: #451017;
+
+  --color-marigold-400: #f6b93b;
+  --color-marigold-500: #f0a01a;
+
+  --font-serif: Georgia, "Noto Serif", "Times New Roman", serif;
+}
+
+html {
+  background-color: var(--color-cream-50);
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  color: var(--color-maroon-900);
+}
