@@ -1,9 +1,9 @@
 import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { CatalogStore, InboxItem, Photo } from '../catalog.store';
-import { COLLECTIONS, collectionById } from '../config';
+import { collectionById } from '../config';
 import { imageSize } from '../image';
 import { NameSheet } from '../name-sheet/name-sheet';
-import { NavStore } from '../nav.store';
+import { NavStore, closeOnBack } from '../nav.store';
 
 /* Geometry (px). Rows are fixed height so the tunnel lines up with the list. */
 const ROW = 44; // height of every row
@@ -69,6 +69,12 @@ export class Picker implements OnDestroy {
   protected readonly saved = signal(false);
   /** Collection id while the "new group" sheet is open. */
   protected readonly sheet = signal<string | null>(null);
+  /** Phone Back closes the "New group" sheet first. */
+  private readonly backClosesSheet = closeOnBack(() => {
+    if (this.sheet() === null) return false;
+    this.sheet.set(null);
+    return true;
+  });
 
   private timers: ReturnType<typeof setTimeout>[] = [];
   private holdTimer: ReturnType<typeof setTimeout> | undefined;
@@ -100,7 +106,7 @@ export class Picker implements OnDestroy {
 
   protected readonly layout = computed(() => {
     let y = TREE_TOP;
-    const cols = COLLECTIONS.map((c) => {
+    const cols = this.store.namedCollections().map((c) => {
       const groups = this.store.groupsOf(c.id);
       const top = y;
       y += ROW + groups.length * ROW;

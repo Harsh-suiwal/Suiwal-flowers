@@ -1,0 +1,13 @@
+<div class="fixed inset-0 z-40 flex flex-col justify-end bg-black/50" (click)="stay()">
+  <div role="alertdialog" aria-modal="true" aria-labelledby="exit-title"
+    class="mx-auto w-full max-w-[480px] rounded-t-3xl bg-white px-4 pb-8 pt-6 [animation:g-up_0.22s_ease-out]"
+    (click)="$event.stopPropagation()">
+    <div id="exit-title" class="text-center text-lg font-bold text-ink-900">Close the app?</div>
+    <div class="mt-5 flex gap-3">
+      <button type="button" (click)="stay()"
+        class="g-press h-14 flex-1 rounded-full border-2 border-mist text-base font-semibold text-ink-900">Stay</button>
+      <button type="button" (click)="close()"
+        class="g-press h-14 flex-1 rounded-full bg-maroon-700 text-base font-semibold text-white">Close</button>
+    </div>
+  </div>
+</div>

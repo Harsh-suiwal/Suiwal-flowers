@@ -1,6 +1,6 @@
 {
-  "brand": "Brand Name",
-  "tagline": "Tagline here",
+  "brand": "Suiwal Flowers",
+  "tagline": "From the ground to the spotlight",
   "categories": ["Varmala", "Bouquet", "Car Decor", "Party Decor"],
   "itemsPerCategory": 6,
   "itemTitlePattern": "<Category> <number>"

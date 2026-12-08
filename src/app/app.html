@@ -1,24 +1,40 @@
 @if (nav.screen().name === 'picker') {
   <app-picker />
 } @else {
-  <div class="mx-auto flex h-dvh max-w-[480px] flex-col bg-cream-50">
-    <header class="flex min-h-[60px] items-center gap-2 px-4 py-3">
-      @if (nav.depth() > 0) {
-        <button type="button" (click)="nav.back()" aria-label="Back"
-          class="flex size-11 items-center justify-center rounded-full text-maroon-700">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
+  <div class="relative mx-auto flex h-dvh max-w-[480px] flex-col overflow-hidden bg-white">
+    <header class="flex min-h-[64px] flex-none items-center gap-3 px-4 pb-3 pt-[18px]">
+      <div class="min-w-0 flex-1 select-none"
+        (pointerdown)="holdStart($event)" (pointermove)="holdMove($event)" (pointerup)="holdEnd()"
+        (pointerleave)="holdEnd()" (pointercancel)="holdEnd()" (contextmenu)="$event.preventDefault()">
+        @if (renaming()) {
+          <input #rename type="text" aria-label="Name" [value]="head().title" maxlength="40" enterkeyhint="done"
+            autocomplete="off" (keydown)="renameKey($event, rename)" (blur)="saveRename(rename.value)"
+            class="w-full select-text rounded-none border-0 border-b-2 border-maroon-700 bg-transparent p-0 text-[22px] font-extrabold leading-7 text-maroon-700 outline-none" />
+        } @else {
+          <h1 class="truncate text-[22px] font-extrabold leading-7 text-maroon-700">{{ head().title }}</h1>
+        }
+        @if (head().sub) {
+          <div class="text-[13px] leading-[18px] text-ink-500">{{ head().sub }}</div>
+        }
+      </div>
+      @if (nav.screen().name === 'group') {
+        <button type="button" (click)="toggleCols()" class="g-press flex size-12 flex-none items-center justify-center rounded-[14px] bg-cream-100 text-maroon-700"
+          [attr.aria-label]="store.gridCols() === 2 ? 'Show one photo per row' : 'Show two photos per row'">
+          @if (store.gridCols() === 2) {
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.5" /></svg>
+          } @else {
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linejoin="round" aria-hidden="true">
+              <rect x="4" y="4" width="7" height="9" rx="2" /><rect x="13" y="4" width="7" height="6" rx="2" />
+              <rect x="4" y="15" width="7" height="5" rx="2" /><rect x="13" y="12" width="7" height="8" rx="2" />
+            </svg>
+          }
         </button>
       }
-      <button type="button" class="min-h-11 min-w-0 flex-1 select-none text-left"
-        (pointerdown)="holdStart()" (pointerup)="holdEnd()" (pointerleave)="holdEnd()" (pointercancel)="holdEnd()"
-        (contextmenu)="$event.preventDefault()">
-        <div class="truncate text-xl font-bold text-maroon-700">{{ head().title }}</div>
-        <div class="text-xs text-ink-500">{{ head().sub }}</div>
-      </button>
       @if (store.editing()) {
         <button type="button" (click)="store.editing.set(false)"
-          class="h-10 rounded-full bg-maroon-700 px-4 text-sm font-semibold text-white">Done</button>
+          class="h-10 flex-none rounded-full bg-maroon-700 px-4 text-sm font-semibold text-white">Done</button>
       }
     </header>
 
@@ -27,8 +43,19 @@
       @case ('collection') { <app-collection /> }
       @case ('group') { <app-group /> }
     }
+
+    @if (showBack()) {
+      <button type="button" (click)="nav.back()" aria-label="Back"
+        class="g-press absolute bottom-6 left-4 z-10 flex size-[60px] items-center justify-center rounded-full bg-maroon-700 text-white shadow-[0_8px_18px_rgba(122,31,43,0.35)]">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
+      </button>
+    }
   </div>
   @if (nav.screen().name === 'viewer') {
     <app-viewer />
   }
+}
+@if (nav.exitAsk()) {
+  <app-exit-dialog />
 }

@@ -1,30 +1,43 @@
-<div class="no-scrollbar grid flex-1 auto-rows-[230px] grid-cols-2 content-start gap-1 overflow-y-auto px-1"
-  [class.pb-24]="store.editing()">
-  @for (p of store.photosOf(id()); track p.id; let i = $index) {
-    <button type="button" (click)="nav.go({ name: 'viewer', groupId: id(), index: i })"
-      class="overflow-hidden rounded-md bg-cream-200" [attr.aria-label]="'Photo ' + (i + 1)">
-      <img [src]="store.url(p, 'thumb')" alt="" loading="lazy" decoding="async" class="size-full object-cover" />
-    </button>
-  } @empty {
-    <p class="col-span-2 py-10 text-center text-sm text-ink-500">No photos yet</p>
-  }
-  @for (n of placeholders(); track $index) {
-    <div class="animate-pulse rounded-md bg-cream-200"></div>
-  }
+<span aria-hidden="true"
+  class="pointer-events-none absolute right-3.5 top-2 z-[2] flex h-8 min-w-14 items-center justify-center rounded-full bg-ink-900/85 px-3 text-sm font-bold tabular-nums text-white transition-opacity duration-300 will-change-transform"
+  [style.opacity]="pill().on ? 1 : 0" [style.transform]="'translateY(' + pill().y + 'px)'">
+  {{ pill().seen }} / {{ photos().length }}
+</span>
+
+<div #grid (scroll)="onScroll(grid)" class="no-scrollbar min-h-0 flex-1 overflow-y-auto px-2 pb-[104px] pt-1">
+  <div class="gap-2" [style.column-count]="store.gridCols()">
+    @for (p of photos(); track p.id; let i = $index) {
+      <div class="g-deal mb-2 break-inside-avoid" [style.animation-delay.ms]="i < 9 ? i * 35 : 0">
+        <button type="button" data-photo (click)="nav.go({ name: 'viewer', groupId: id(), index: i })"
+          class="g-press block w-full overflow-hidden rounded-[14px] bg-cream-200" [style.aspect-ratio]="p.w + ' / ' + p.h"
+          [attr.aria-label]="'Photo ' + (i + 1)">
+          <img [src]="store.url(p, store.gridCols() === 1 ? 'full' : 'thumb')" alt="" loading="lazy" decoding="async"
+            class="size-full object-cover" />
+        </button>
+      </div>
+    } @empty {
+      @if (!busy()) {
+        <p class="py-10 text-center text-sm text-ink-500">No photos yet</p>
+      }
+    }
+    @for (n of placeholders(); track $index) {
+      <div class="mb-2 aspect-[3/4] break-inside-avoid animate-pulse rounded-[14px] bg-cream-200"></div>
+    }
+  </div>
 </div>
 
 @if (store.editing()) {
-  <div class="absolute inset-x-4 bottom-5 flex gap-2.5">
-    <label class="flex h-14 flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-maroon-700 text-base font-semibold text-white">
+  <div class="absolute bottom-6 left-[92px] right-4 flex gap-2.5">
+    <label class="flex h-[60px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-maroon-700 text-base font-semibold text-white">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" />
       </svg>
-      Shoot here
+      Shoot
       <input #shoot type="file" accept="image/*" capture="environment" class="hidden" (change)="add(shoot)" />
     </label>
-    <label class="flex h-14 cursor-pointer items-center rounded-full border-2 border-maroon-700 bg-cream-50 px-[18px] text-[15px] font-semibold text-maroon-700">
-      From gallery
+    <label class="flex h-[60px] cursor-pointer items-center rounded-full border-2 border-maroon-700 bg-white px-[18px] text-[15px] font-semibold text-maroon-700">
+      Gallery
       <input #pick type="file" accept="image/*" multiple class="hidden" (change)="add(pick)" />
     </label>
   </div>

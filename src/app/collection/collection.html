@@ -1,39 +1,46 @@
-<div class="no-scrollbar flex flex-1 flex-col gap-3 overflow-y-auto px-4 pb-4 pt-1">
-  @for (g of store.groupsOf(id()); track g.id; let i = $index) {
-    @let cover = store.coverOfGroup(g.id);
-    <div class="relative">
-      <button type="button" (click)="nav.go({ name: 'group', id: g.id })"
-        class="relative flex min-h-[150px] w-full items-end overflow-hidden rounded-[20px] text-left"
-        [style.background]="color()?.tints?.[i % 3]">
-        @if (cover) {
-          <img [src]="store.url(cover, 'thumb')" alt="" class="absolute inset-0 size-full object-cover" />
-        }
-        <div class="relative flex flex-1 items-center justify-between bg-ink-900/70 px-3.5 py-3 text-white">
-          <span class="text-[17px] font-bold">{{ g.name }}</span>
-          <span class="text-[13px]">{{ store.photosOf(g.id).length }} photos</span>
-        </div>
-      </button>
-      @if (store.editing()) {
-        <div class="absolute right-2 top-2 flex gap-2">
-          <button type="button" (click)="sheet.set(g.id)"
-            class="h-9 rounded-full bg-white/90 px-3 text-xs font-semibold text-ink-900">Rename</button>
+<div class="no-scrollbar min-h-0 flex-1 overflow-y-auto px-4 pb-[104px] pt-2">
+  <div class="relative grid grid-cols-2 gap-x-4 gap-y-[22px]">
+    @for (g of tiles(); track g.id; let i = $index) {
+      <div class="g-deal relative" [style.animation-delay.ms]="i * 50">
+        <button type="button" (click)="nav.go({ name: 'group', id: g.id })" [attr.aria-label]="g.label"
+          class="g-press flex w-full flex-col gap-2.5 text-left text-ink-900">
+          <span class="relative block aspect-[4/5] w-full">
+            @if (g.back2) {
+              <span class="absolute inset-0 translate-x-1 translate-y-0.5 rotate-[5deg] overflow-hidden rounded-[14px] border-[3px] border-white shadow-[0_2px_6px_rgba(0,0,0,0.12)]"
+                [style.background]="g.tint">
+                <img [src]="store.url(g.back2, 'thumb')" alt="" decoding="async" class="size-full object-cover" />
+              </span>
+            }
+            @if (g.back1) {
+              <span class="absolute inset-0 -translate-x-[3px] translate-y-px -rotate-[4deg] overflow-hidden rounded-[14px] border-[3px] border-white shadow-[0_2px_6px_rgba(0,0,0,0.12)]"
+                [style.background]="g.tint">
+                <img [src]="store.url(g.back1, 'thumb')" alt="" decoding="async" class="size-full object-cover" />
+              </span>
+            }
+            <span class="absolute inset-0 overflow-hidden rounded-[14px] border-[3px] border-white shadow-[0_6px_14px_rgba(42,26,28,0.2)]"
+              [style.background]="g.tint">
+              @if (g.cover) {
+                <img [src]="store.url(g.cover, 'thumb')" alt="" decoding="async" class="size-full object-cover" />
+              }
+            </span>
+            <span class="absolute bottom-2 right-2 flex h-7 min-w-7 items-center justify-center rounded-full bg-ink-900 px-2 text-[13px] font-bold text-white">{{ g.count }}</span>
+          </span>
+          <span class="truncate pl-0.5 text-base font-bold leading-5">{{ g.name }}</span>
+        </button>
+        @if (store.editing()) {
           <button type="button" (click)="remove(g.id, g.name)"
-            class="h-9 rounded-full bg-white/90 px-3 text-xs font-semibold text-red-700">Delete</button>
-        </div>
-      }
-    </div>
-  } @empty {
-    <p class="py-10 text-center text-sm text-ink-500">No groups yet</p>
-  }
-  @if (store.editing()) {
-    <button type="button" (click)="sheet.set('')"
-      class="min-h-16 rounded-[20px] border-2 border-dashed border-maroon-700/40 text-[15px] font-semibold text-maroon-700">
-      + New group
-    </button>
-  }
+            class="absolute right-2 top-2 h-9 rounded-full bg-white/90 px-3 text-xs font-semibold text-red-700">Delete</button>
+        }
+      </div>
+    }
+    @if (store.editing()) {
+      <button type="button" (click)="sheet.set(true)"
+        class="aspect-[4/5] rounded-[14px] border-2 border-dashed border-maroon-700/40 text-[15px] font-semibold text-maroon-700">
+        + New group
+      </button>
+    }
+  </div>
 </div>
-@if (sheet() !== null) {
-  <app-name-sheet [heading]="sheet() ? 'Rename group' : 'New group'"
-    [initial]="sheet() ? (store.groupById(sheet()!)?.name ?? '') : ''"
-    (saved)="save($event)" (closed)="sheet.set(null)" />
+@if (sheet()) {
+  <app-name-sheet heading="New group" (saved)="save($event)" (closed)="sheet.set(false)" />
 }

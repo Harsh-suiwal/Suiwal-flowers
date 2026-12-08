@@ -1,37 +1,176 @@
-<div class="fixed inset-0 z-20 bg-black">
-  <div #strip (scroll)="onScroll(strip)"
-    class="no-scrollbar flex h-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden">
+<div class="g-pop fixed inset-0 z-20 select-none overflow-hidden bg-[#0e0b0c]"
+  (pointerdown)="down($event)" (pointermove)="move($event)" (pointerup)="up($event)" (pointercancel)="cancel($event)">
+
+  <!-- Photos: one per swipe; the last slide offers the next group. -->
+  <div #strip (scroll)="onScroll()"
+    class="no-scrollbar flex h-full snap-x snap-mandatory overflow-y-hidden"
+    [class.overflow-x-auto]="!zoomed()" [class.overflow-x-hidden]="zoomed()"
+    [style.touch-action]="zoomed() ? 'none' : 'pan-x'">
     @for (p of photos(); track p.id; let i = $index) {
-      <div class="flex h-full w-full flex-none snap-center items-center justify-center">
+      <div class="g-snap flex h-full w-full flex-none items-center justify-center">
         @if (i >= index() - 1 && i <= index() + 1) {
-          <img [src]="store.url(p, 'full')" alt="" decoding="async" class="max-h-full max-w-full object-contain" />
+          <img [src]="store.url(p, 'full')" alt="" decoding="async" draggable="false"
+            class="max-h-full max-w-full object-contain will-change-transform"
+            [style.transform]="i === index() ? zoomTf() : 'none'"
+            [style.transition]="zoom().anim ? 'transform 0.2s ease-out' : 'none'" />
         }
       </div>
     }
+    <div class="g-snap flex h-full w-full flex-none flex-col items-center justify-center gap-5 text-white">
+      <p class="text-sm text-[#cfc6c7]">You saw all {{ photos().length }} photos in {{ group()?.name }}</p>
+      @if (nextGroup(); as next) {
+        <button type="button" (click)="openNext()" class="g-press flex flex-col items-center gap-4 text-white"
+          [attr.aria-label]="'Next: ' + next.name">
+          <span class="relative block h-[225px] w-[180px]">
+            @if (nextCover()[1]; as back) {
+              <span class="absolute inset-0 -rotate-[5deg] overflow-hidden rounded-2xl border-[3px] border-white">
+                <img [src]="store.url(back, 'thumb')" alt="" class="size-full object-cover" />
+              </span>
+            }
+            <span class="absolute inset-0 overflow-hidden rounded-2xl border-[3px] border-white bg-white/10 shadow-[0_10px_24px_rgba(0,0,0,0.5)]">
+              @if (nextCover()[0]; as cover) {
+                <img [src]="store.url(cover, 'thumb')" alt="" class="size-full object-cover" />
+              }
+            </span>
+          </span>
+          <span class="flex min-h-[52px] items-center gap-2 rounded-full bg-done-blue px-6 text-base font-bold">
+            Next: {{ next.name }}
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+          </span>
+        </button>
+      } @else {
+        <button type="button" (click)="toCollection()"
+          class="g-press min-h-[52px] rounded-full bg-white px-6 text-base font-bold text-ink-900">
+          Back to {{ store.collectionName(group()?.collectionId ?? '') }}
+        </button>
+      }
+    </div>
   </div>
 
-  <div class="absolute inset-x-0 top-0 flex items-center justify-between bg-gradient-to-b from-black/60 px-2 py-2 text-white">
-    <button type="button" (click)="nav.back()" aria-label="Close" class="flex size-11 items-center justify-center rounded-full">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
-        stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-    </button>
-    <span class="pr-4 text-sm">{{ index() + 1 }} / {{ photos().length }}</span>
+  <!-- Top: progress, back arrow, name, counter. -->
+  <div class="pointer-events-none absolute inset-x-0 top-0 flex flex-col gap-2.5 bg-gradient-to-b from-black/50 to-transparent px-4 pb-6 pt-3.5">
+    @if (segments().length) {
+      <div class="flex gap-[3px]">
+        @for (on of segments(); track $index) {
+          <span class="h-[3px] flex-1 rounded-sm" [style.background]="on ? '#ffffff' : 'rgba(255,255,255,0.3)'"></span>
+        }
+      </div>
+    } @else {
+      <div class="h-[3px] rounded-sm bg-white/30">
+        <div class="h-full rounded-sm bg-white" [style.width.%]="progress() * 100"></div>
+      </div>
+    }
+    <div class="-ml-2.5 flex items-center gap-1.5 text-[15px] leading-5 text-white">
+      <button type="button" (click)="nav.back()" aria-label="Back"
+        class="g-press pointer-events-auto flex size-12 flex-none items-center justify-center rounded-full">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7" /></svg>
+      </button>
+      <span class="min-w-0 flex-1 truncate font-semibold">{{ group()?.name }}</span>
+      @if (store.editing() && !atEnd()) {
+        <button type="button" (click)="moving.set(true)"
+          class="pointer-events-auto h-9 rounded-full bg-white px-3.5 text-[13px] font-semibold text-ink-900">Move</button>
+      } @else {
+        <span class="text-[13px] tabular-nums">{{ atEnd() ? 'Done' : index() + 1 + ' / ' + photos().length }}</span>
+      }
+    </div>
   </div>
 
-  @if (store.editing()) {
-    <div class="absolute inset-x-4 bottom-6 flex gap-3">
-      <button type="button" (click)="moving.set(true)"
-        class="h-12 flex-1 rounded-full bg-white text-[15px] font-semibold text-ink-900">Move</button>
-      <button type="button" (click)="remove()"
-        class="h-12 flex-1 rounded-full bg-red-700 text-[15px] font-semibold text-white">Delete</button>
+  <!-- Pull-up circle: rises and fills white to blue; full = let go to open the panel. -->
+  @if (pull() !== null && !panel()) {
+    <span aria-hidden="true"
+      class="pointer-events-none absolute left-1/2 -ml-7 flex size-14 items-center justify-center overflow-hidden rounded-full bg-white shadow-[0_6px_16px_rgba(0,0,0,0.45)] transition-transform duration-100"
+      [style.bottom.px]="24 + (pull() ?? 0) * 90" [style.transform]="pull() === 1 ? 'scale(1.12)' : 'none'">
+      <span class="absolute inset-x-0 bottom-0 bg-done-blue" [style.height.%]="(pull() ?? 0) * 100"></span>
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke-width="2.8" stroke-linecap="round"
+        stroke-linejoin="round" class="relative" [attr.stroke]="(pull() ?? 0) >= 0.55 ? '#ffffff' : '#1f6feb'">
+        <path d="M12 19V5M6 11l6-6 6 6" />
+      </svg>
+    </span>
+  }
+
+  <!-- Price and note panel. -->
+  @if (panel()) {
+    <div class="absolute inset-0">
+      <button type="button" (click)="closePanel()" aria-label="Close panel" class="absolute inset-0 bg-black/35"
+        [style.opacity]="1 - sheetY() / 400" [style.transition]="sheetAnim() ? 'opacity 0.22s ease-out' : 'none'"></button>
+      <div class="g-sheet absolute inset-x-0 bottom-0 flex touch-none flex-col gap-3.5 rounded-t-3xl bg-cream-50 px-4 pb-7 text-ink-900"
+        [style.transform]="'translateY(' + sheetY() + 'px)'"
+        [style.transition]="sheetAnim() ? 'transform 0.22s ease-out' : 'none'"
+        (pointerdown)="sheetDown($event)" (pointermove)="sheetMove($event)" (pointerup)="sheetUp()" (pointercancel)="sheetUp()">
+        <button type="button" (click)="closePanel()" aria-label="Close panel"
+          class="flex h-9 w-[88px] items-center justify-center self-center">
+          <span class="h-[5px] w-10 rounded-full bg-[#d8c8b0]"></span>
+        </button>
+
+        <div class="flex min-h-[72px] items-center gap-3 rounded-[18px] bg-white py-3 pl-3.5 pr-3 shadow-[0_1px_3px_rgba(42,26,28,0.1)]">
+          <span aria-hidden="true" class="flex size-11 flex-none items-center justify-center rounded-full bg-cream-100 text-maroon-700">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8z" /><circle cx="7.5" cy="8.5" r="1.5" /></svg>
+          </span>
+          <div class="min-w-0 flex-1">
+            <div class="text-xs leading-4 text-ink-500">Price</div>
+            @if (stage() === 2) {
+              <label class="flex items-center gap-1 text-[26px] font-extrabold leading-8">₹
+                <input #priceField type="text" inputmode="numeric" aria-label="Price" autocomplete="off" enterkeyhint="done"
+                  [value]="draft()" (input)="onDraft(priceField)" (keydown.enter)="sure()"
+                  class="w-full min-w-0 select-text rounded-none border-0 border-b-2 border-done-blue bg-transparent p-0 [font:inherit] text-ink-900 outline-none" />
+              </label>
+            } @else if (priceText()) {
+              <div class="truncate text-[28px] font-extrabold leading-8">{{ priceText() }}</div>
+            } @else {
+              <div class="text-lg leading-8 text-ink-500">No price yet</div>
+            }
+          </div>
+          @switch (stage()) {
+            @case (0) {
+              <button type="button" (click)="toChange()" aria-label="Edit price"
+                class="g-press flex size-12 flex-none items-center justify-center rounded-full bg-cream-100 text-maroon-700">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13.5 6.5l4 4" /></svg>
+              </button>
+            }
+            @case (1) {
+              <button type="button" (click)="toEdit()"
+                class="g-press g-pop h-12 flex-none rounded-full bg-maroon-700 px-[18px] text-[15px] font-bold text-white">Change</button>
+            }
+            @case (2) {
+              <button type="button" (click)="sure()"
+                class="g-press g-pop h-12 flex-none rounded-full bg-done-blue px-[18px] text-[15px] font-bold text-white">Sure?</button>
+            }
+          }
+        </div>
+
+        <label class="flex flex-col gap-2">
+          <span class="text-[13px] font-semibold leading-[18px] text-ink-500">Note</span>
+          <textarea #note rows="4" [value]="current()?.note ?? ''" (input)="onNote(note.value)" (blur)="flushNote()"
+            class="w-full resize-none select-text rounded-2xl border border-cream-200 bg-white px-3.5 py-3 text-base leading-[22px] text-ink-900 outline-done-blue"></textarea>
+        </label>
+
+        <!-- Delete -> Sure? -> gone. -->
+        @if (deleteArmed()) {
+          <button type="button" (click)="deleteNow()"
+            class="g-press g-pop h-12 self-start rounded-full bg-red-700 px-5 text-[15px] font-bold text-white">Sure?</button>
+        } @else {
+          <button type="button" (click)="armDelete()"
+            class="g-press flex h-12 items-center gap-2 self-start rounded-full border-2 border-red-700/30 px-4 text-[15px] font-semibold text-red-700">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>
+            Delete
+          </button>
+        }
+      </div>
     </div>
   }
 
+  <!-- Owner: move to another group. -->
   @if (moving()) {
     <div class="absolute inset-0 flex flex-col justify-end bg-black/50" (click)="moving.set(false)">
-      <div class="no-scrollbar max-h-[70%] overflow-y-auto rounded-t-3xl bg-white px-4 pb-8 pt-5" (click)="$event.stopPropagation()">
+      <div class="no-scrollbar max-h-[70%] overflow-y-auto rounded-t-3xl bg-white px-4 pb-8 pt-5" (click)="$event.stopPropagation()"
+        (pointerdown)="$event.stopPropagation()">
         <div class="mb-2 text-[15px] font-semibold text-ink-900">Move to</div>
-        @for (c of collections; track c.id) {
+        @for (c of store.namedCollections(); track c.id) {
           <div class="mt-2 flex items-center gap-2 text-sm font-bold text-ink-900">
             <span class="size-3 rounded" [style.background]="c.color.solid"></span>{{ c.name }}
           </div>

@@ -1,5 +1,5 @@
-import { Injectable, signal } from '@angular/core';
-import { COLLECTIONS, collectionById } from './config';
+import { Injectable, computed, signal } from '@angular/core';
+import { COLLECTIONS, Collection } from './config';
 import { getAll, put, remove } from './db';
 import { imageSize, toWebp } from './image';
 
@@ -18,6 +18,10 @@ export interface Photo {
   w: number;
   h: number;
   createdAt: number;
+  /** Today's price as digits only. Changes with the season, so it is only shown in the viewer's bottom panel. */
+  price?: string;
+  /** Owner's own note about this photo. */
+  note?: string;
 }
 
 /** A photo shared into the app that has not been filed into a group yet. */
@@ -28,6 +32,8 @@ export interface InboxItem {
 }
 
 const LAST_KEY = 'catalog.lastGroup';
+const NAMES_KEY = 'catalog.collectionNames';
+const COLS_KEY = 'catalog.gridCols';
 const newId = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
@@ -45,6 +51,15 @@ export class CatalogStore {
   readonly lastGroupId = signal<string | null>(storage?.getItem(LAST_KEY) ?? null);
   /** Owner edit mode (unlocked by holding the title). */
   readonly editing = signal(false);
+  /** Group screen layout: 2 photos per row or 1. Remembered on this phone. */
+  readonly gridCols = signal<1 | 2>(storage?.getItem(COLS_KEY) === '1' ? 1 : 2);
+  /** Collection names the owner changed on this phone (id -> name). Defaults come from site.config.json. */
+  private readonly nameOverrides = signal<Record<string, string>>(readNames());
+  /** Collections in config order, with names as renamed on this phone. */
+  readonly namedCollections = computed<Collection[]>(() => {
+    const names = this.nameOverrides();
+    return COLLECTIONS.map((c) => (names[c.id] ? { ...c, name: names[c.id] } : c));
+  });
 
   private urls = new Map<string, string>();
 
@@ -97,11 +112,30 @@ export class CatalogStore {
     return this.photos().filter((p) => ids.has(p.groupId)).length;
   }
 
+  collectionName(id: string): string {
+    return this.namedCollections().find((c) => c.id === id)?.name ?? '';
+  }
+
   /** "Collection › Group" */
   label(groupId: string | null): string {
     const g = groupId ? this.groupById(groupId) : undefined;
     if (!g) return '';
-    return `${collectionById(g.collectionId)?.name ?? ''} › ${g.name}`;
+    return `${this.collectionName(g.collectionId)} › ${g.name}`;
+  }
+
+  /** Collection name change, kept on this phone. An empty name brings back the default. */
+  renameCollection(id: string, name: string): void {
+    const next = { ...this.nameOverrides() };
+    const clean = name.trim();
+    if (clean && clean !== COLLECTIONS.find((c) => c.id === id)?.name) next[id] = clean;
+    else delete next[id];
+    this.nameOverrides.set(next);
+    storage?.setItem(NAMES_KEY, JSON.stringify(next));
+  }
+
+  setGridCols(cols: 1 | 2): void {
+    this.gridCols.set(cols);
+    storage?.setItem(COLS_KEY, String(cols));
   }
 
   url(photo: Photo, kind: 'thumb' | 'full'): string {
@@ -169,6 +203,15 @@ export class CatalogStore {
     }
   }
 
+  /** Saves price and/or note on a photo. */
+  async updatePhoto(id: string, patch: Pick<Photo, 'price' | 'note'>): Promise<void> {
+    const photo = this.photos().find((p) => p.id === id);
+    if (!photo) return;
+    const next = { ...photo, ...patch };
+    await put('photos', next);
+    this.photos.update((list) => list.map((p) => (p.id === id ? next : p)));
+  }
+
   async movePhoto(id: string, groupId: string): Promise<void> {
     const photo = this.photos().find((p) => p.id === id);
     if (!photo) return;
@@ -209,6 +252,13 @@ export class CatalogStore {
     else storage?.removeItem(LAST_KEY);
   }
 
-  /** Collections in config order (re-exported for templates). */
-  readonly collections = COLLECTIONS;
+}
+
+function readNames(): Record<string, string> {
+  try {
+    const raw = JSON.parse(storage?.getItem(NAMES_KEY) ?? '{}');
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch {
+    return {};
+  }
 }
